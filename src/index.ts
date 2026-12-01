@@ -10,8 +10,10 @@ export {
   MobileMoneyError,
   type MobileMoneyPayouts,
   type MobileMoneyProvider,
+  type MobileMoneyRefunds,
   type Operator,
   type Outcome,
   type PayoutRequest,
+  type RefundRequest,
 } from './types.js'
 export { type OrangeWebPayConfig, orangeWebPay } from './webpay.js'

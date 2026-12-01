@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type PawaPayConfig, parsePawaPayCallback, pawaPay } from '../src/pawapay.js'
-import type { CollectRequest, Operator, PayoutRequest } from '../src/types.js'
+import type { CollectRequest, Operator, PayoutRequest, RefundRequest } from '../src/types.js'
 import { caught, describeProviderContract } from './contract.js'
 import { bodyOf, headersOf, mockFetch, type Reply } from './fetch.js'
 
@@ -353,6 +353,71 @@ describe('pawaPay payouts', () => {
     const { calls } = mockFetch({ '/v2/payouts/': found('ENQUEUED') })
     await pawaPay(config).payoutStatus('../x?y')
     expect(calls[0]?.url).toBe('https://pawapay.test/v2/payouts/..%2Fx%3Fy')
+  })
+})
+
+describe('pawaPay refunds', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  // shapes as observed in pawaPay production, 2026-12-01
+  const refund: RefundRequest = {
+    id: '9f0f81ce-c2e2-4268-8c84-2b2751eaf91f',
+    depositId: '06d244e8-e339-4c1f-9438-fb201c83e1dd',
+    amount: 10,
+  }
+  const reply = (status: string, extra: Record<string, unknown> = {}): Reply => ({
+    status: 200,
+    body: { refundId: refund.id, status, created: '2026-12-01T14:58:35Z', ...extra },
+  })
+
+  it('posts the refund', async () => {
+    const { calls } = mockFetch({ '/v2/refunds': reply('ACCEPTED') })
+    await expect(pawaPay(config).refund(refund)).resolves.toEqual({ ref: refund.id })
+    expect(calls[0]?.url).toBe('https://pawapay.test/v2/refunds')
+    expect(headersOf(calls[0]).authorization).toBe('Bearer tok_test')
+    expect(bodyOf(calls[0])).toEqual({
+      refundId: refund.id,
+      depositId: refund.depositId,
+      amount: '10',
+      currency: 'XAF',
+    })
+  })
+
+  it('DUPLICATE_IGNORED resolves with the ref', async () => {
+    mockFetch({ '/v2/refunds': reply('DUPLICATE_IGNORED') })
+    await expect(pawaPay(config).refund(refund)).resolves.toEqual({ ref: refund.id })
+  })
+
+  it('REJECTED → rejected with the failure code', async () => {
+    mockFetch({
+      '/v2/refunds': reply('REJECTED', {
+        failureReason: { failureCode: 'INVALID_STATE', failureMessage: 'Requested deposit has been already refunded' },
+      }),
+    })
+    expect(await caught(pawaPay(config).refund(refund))).toMatchObject({ kind: 'rejected', code: 'INVALID_STATE' })
+  })
+
+  it('REJECTED UNKNOWN_ERROR, network error, 5xx → uncertain with ref', async () => {
+    const replies: Reply[] = [
+      reply('REJECTED', { failureReason: { failureCode: 'UNKNOWN_ERROR' } }),
+      new TypeError('fetch failed'),
+      { status: 503 },
+    ]
+    for (const r of replies) {
+      mockFetch({ '/v2/refunds': r })
+      expect(await caught(pawaPay(config).refund(refund))).toMatchObject({ kind: 'uncertain', ref: refund.id })
+    }
+  })
+
+  it('invalid refund input → rejected before any fetch', async () => {
+    const { calls } = mockFetch({})
+    const bad: Partial<RefundRequest>[] = [{ id: 'r-1' }, { depositId: 'd-1' }, { amount: 0 }, { amount: 1.5 }]
+    for (const b of bad) {
+      expect(await caught(pawaPay(config).refund({ ...refund, ...b }))).toMatchObject({
+        kind: 'rejected',
+        code: 'invalid_input',
+      })
+    }
+    expect(calls).toHaveLength(0)
   })
 })
 

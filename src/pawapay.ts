@@ -4,6 +4,7 @@ import {
   MobileMoneyError,
   type MobileMoneyPayouts,
   type MobileMoneyProvider,
+  type MobileMoneyRefunds,
   type Operator,
   type Outcome,
 } from './types.js'
@@ -66,8 +67,8 @@ function lookup(body: Record<string, unknown>, notFound: Outcome, reason: (code:
   }
 }
 
-/** pawaPay Merchant API v2, Cameroon: collections (hosted Payment Page with `returnUrl`, else direct deposit), and payouts. */
-export function pawaPay(config: PawaPayConfig): MobileMoneyProvider & MobileMoneyPayouts {
+/** pawaPay Merchant API v2, Cameroon: collections (hosted Payment Page with `returnUrl`, else direct deposit), payouts and refunds. */
+export function pawaPay(config: PawaPayConfig): MobileMoneyProvider & MobileMoneyPayouts & MobileMoneyRefunds {
   const base = config.baseUrl ?? BASE[config.environment]
   const headers = { authorization: `Bearer ${config.token}`, 'content-type': 'application/json' }
   const get = async (path: string) => {
@@ -79,7 +80,7 @@ export function pawaPay(config: PawaPayConfig): MobileMoneyProvider & MobileMone
       throw unavailable(error)
     }
   }
-  /** POST a deposit or payout; `id` is ours, so re-sending it is safe and an unclear reply is `uncertain`. */
+  /** POST a deposit, payout or refund; `id` is ours, so re-sending it is safe and an unclear reply is `uncertain`. */
   const initiate = async (path: string, id: string, body: object) => {
     let result: HttpResult
     try {
@@ -158,6 +159,20 @@ export function pawaPay(config: PawaPayConfig): MobileMoneyProvider & MobileMone
       const body = await get(`/v2/payouts/${encodeURIComponent(ref)}`)
       // NOT_FOUND: the payout never reached pawaPay
       return lookup(body, { status: 'failed', reason: 'unknown', code: 'NOT_FOUND' }, () => 'unknown')
+    },
+
+    async refund(request) {
+      if (!UUID.test(request.id) || !UUID.test(request.depositId) || !validAmount(request.amount)) throw invalid()
+      return initiate('/v2/refunds', request.id, {
+        refundId: request.id,
+        depositId: request.depositId,
+        amount: String(request.amount),
+        currency: CURRENCY,
+      })
+    },
+
+    async refundStatus() {
+      throw new Error('not implemented')
     },
   }
 }
