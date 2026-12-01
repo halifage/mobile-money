@@ -50,7 +50,10 @@ const failureCode = (value: Record<string, unknown>) => str(record(value.failure
 const rejected = (result: HttpResult) =>
   new MobileMoneyError('rejected', failureCode(record(result.body)) || providerCode(result))
 
-/** Shared by deposits and payouts: only NOT_FOUND differs. */
+/** Payout or refund NOT_FOUND: the request never reached pawaPay. */
+const NEVER_ARRIVED: Outcome = { status: 'failed', reason: 'unknown', code: 'NOT_FOUND' }
+
+/** Shared by deposits, payouts and refunds: only NOT_FOUND differs. */
 function lookup(body: Record<string, unknown>, notFound: Outcome, reason: (code: string) => FailureReason): Outcome {
   if (body.status === 'NOT_FOUND') return notFound
   if (body.status !== 'FOUND') throw new MobileMoneyError('unavailable', 'BAD_RESPONSE')
@@ -157,8 +160,7 @@ export function pawaPay(config: PawaPayConfig): MobileMoneyProvider & MobileMone
 
     async payoutStatus(ref) {
       const body = await get(`/v2/payouts/${encodeURIComponent(ref)}`)
-      // NOT_FOUND: the payout never reached pawaPay
-      return lookup(body, { status: 'failed', reason: 'unknown', code: 'NOT_FOUND' }, () => 'unknown')
+      return lookup(body, NEVER_ARRIVED, () => 'unknown')
     },
 
     async refund(request) {
@@ -171,8 +173,9 @@ export function pawaPay(config: PawaPayConfig): MobileMoneyProvider & MobileMone
       })
     },
 
-    async refundStatus() {
-      throw new Error('not implemented')
+    async refundStatus(ref) {
+      const body = await get(`/v2/refunds/${encodeURIComponent(ref)}`)
+      return lookup(body, NEVER_ARRIVED, () => 'unknown')
     },
   }
 }
@@ -183,7 +186,7 @@ const CALLBACK_KINDS = [
   ['refundId', 'refund'],
 ] as const
 
-/** Which deposit, payout or refund a callback is about. Never trust its status: re-check with status / payoutStatus. */
+/** Which deposit, payout or refund a callback is about. Never trust its status: re-check with status / payoutStatus / refundStatus. */
 export function parsePawaPayCallback(rawBody: string): { kind: 'deposit' | 'payout' | 'refund'; ref: string } | null {
   let body: Record<string, unknown>
   try {

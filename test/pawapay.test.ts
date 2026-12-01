@@ -419,6 +419,47 @@ describe('pawaPay refunds', () => {
     }
     expect(calls).toHaveLength(0)
   })
+
+  it('maps refund statuses', async () => {
+    const { calls } = mockFetch({
+      '/v2/refunds/': [
+        {
+          status: 200,
+          body: {
+            status: 'FOUND',
+            data: {
+              refundId: refund.id,
+              status: 'COMPLETED',
+              amount: '10.00',
+              currency: 'XAF',
+              country: 'CMR',
+              recipient: { type: 'MMO', accountDetails: { phoneNumber: '237699503361', provider: 'ORANGE_CMR' } },
+              customerMessage: 'Live test',
+              created: '2026-12-01T14:58:35Z',
+              providerTransactionId: 'CI261201.1600.D37376',
+            },
+          },
+        },
+        { status: 200, body: { status: 'FOUND', data: { status: 'FAILED', failureReason: { failureCode: 'X' } } } },
+        { status: 200, body: { status: 'FOUND', data: { status: 'PROCESSING' } } },
+        { status: 200, body: { status: 'NOT_FOUND' } },
+      ],
+    })
+    const provider = pawaPay(config)
+    await expect(provider.refundStatus(refund.id)).resolves.toEqual({
+      status: 'completed',
+      amount: 10,
+      currency: 'XAF',
+    })
+    expect(calls[0]?.url).toBe(`https://pawapay.test/v2/refunds/${refund.id}`)
+    await expect(provider.refundStatus(refund.id)).resolves.toEqual({ status: 'failed', reason: 'unknown', code: 'X' })
+    await expect(provider.refundStatus(refund.id)).resolves.toEqual({ status: 'pending' })
+    await expect(provider.refundStatus(refund.id)).resolves.toEqual({
+      status: 'failed',
+      reason: 'unknown',
+      code: 'NOT_FOUND',
+    })
+  })
 })
 
 describe('parsePawaPayCallback', () => {
