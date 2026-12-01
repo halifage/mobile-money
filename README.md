@@ -262,7 +262,8 @@ MTN, MoMo, Orange and Orange Money are trademarks of their owners. Swap in your 
   `INVALID_STATE` ("Requested deposit has been already refunded"), not the guide's `DEPOSIT_ALREADY_REFUNDED`.
   Re-run through `live-pawapay.mjs refund` the same day: `ACCEPTED` → `PROCESSING` → `COMPLETED` in about 11 s,
   `refundStatus` returned `{ status: 'completed', amount: 10, currency: 'XAF' }`. That run's deposit stayed
-  `PROCESSING` for the script's whole 2-minute poll while the Orange prompt waited for approval.
+  `PROCESSING` for the script's whole 2-minute poll while the Orange prompt waited for approval; polled again after
+  the refund, it was `COMPLETED` with `providerTransactionId` `MP261201.2007.C60215`.
 
 - CamPay demo (2026-11-27), all as mocked in the unit tests: `/collect/` answers 200 with `reference`, `ussd_code`,
   `operator`; test numbers settle `PENDING` → `SUCCESSFUL`/`FAILED` in about 25 s, `FAILED` with `reason` `"TESTING"`
