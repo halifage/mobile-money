@@ -20,10 +20,13 @@ payment library across projects.
 3. A callback parser that returns only which deposit or payout to look up, never a status.
 4. Verified against the pawaPay sandbox with its Cameroon test numbers, findings recorded under "Observed provider
    behaviour" in the README, unit tests using the observed payloads.
+5. Added 2026-12-01: refunds, `refund({ id, depositId, amount })` and `refundStatus(ref)` (`MobileMoneyRefunds`),
+   because production payouts are not enabled on the account and Écolage only pays back a deposit's payer.
+   `amount` is required; `NOT_FOUND` → `failed`, like payouts.
 
 ## 3. Non-goals
 
-- Refunds, remittances, bulk payouts, checkouts (USSD push without a page), statements.
+- Remittances, bulk payouts, checkouts (USSD push without a page), statements.
 - RFC 9421 request signing and callback signature checking (optional at pawaPay; callbacks are never trusted anyway).
 - Countries other than Cameroon, currencies other than XAF.
 - Persisting anything; the library still stores nothing and settles nothing.
@@ -108,7 +111,7 @@ interface MobileMoneyPayouts {
 parsePawaPayCallback(rawBody: string): { kind: 'deposit' | 'payout' | 'refund'; ref: string } | null
 ```
 
-Reads `depositId` / `payoutId` / `refundId` only. Callers then call `status` / `payoutStatus`. Callback URLs are
+Reads `depositId` / `payoutId` / `refundId` only. Callers then call `status` / `payoutStatus` / `refundStatus`. Callback URLs are
 set per type in the pawaPay dashboard (System configuration → Callback URLs).
 
 ### 5.6 Verification against the sandbox

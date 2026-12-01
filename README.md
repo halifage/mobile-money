@@ -120,6 +120,20 @@ recipient, else omitted. Re-sending the same `id` is safe (pawaPay answers `DUPL
 nothing was sent; `uncertain` (network error, 5xx, `UNKNOWN_ERROR`) carries `ref`: poll `payoutStatus`. A payout
 pawaPay never received is `failed` with code `NOT_FOUND`.
 
+### Refunds
+
+`pawaPay()` also implements `MobileMoneyRefunds`: send money back to the payer of a completed deposit.
+
+```ts
+const { ref } = await provider.refund({ id: uuid, depositId, amount: 10 })
+await provider.refundStatus(ref) // completed | failed (reason 'unknown', code = pawaPay failureCode) | pending
+```
+
+`id` and `depositId` are UUIDs; `amount` is required. pawaPay takes the recipient (and `customerMessage`) from the
+deposit. Re-sending the same `id` is safe (`DUPLICATE_IGNORED`). A deposit already refunded is `rejected` with code
+`INVALID_STATE`; `uncertain` (network error, 5xx, `UNKNOWN_ERROR`) carries `ref`: poll `refundStatus`. A refund
+pawaPay never received is `failed` with code `NOT_FOUND`. Refunds work on accounts where payouts are not enabled.
+
 `camPay()` implements it too: `payout` sends a withdrawal (enable withdrawals in the app settings), `message` is its
 description. `rejected` (4xx, `ER301` insufficient balance) means nothing was sent; `uncertain` (network error, 5xx)
 has no `ref`: re-send with the same `id`.
@@ -127,7 +141,7 @@ has no `ref`: re-send with the same `id`.
 ### Callbacks
 
 `parsePawaPayCallback(rawBody)` returns `{ kind: 'deposit' | 'payout' | 'refund', ref }` or `null`. It never returns a
-status: call `status(ref)` or `payoutStatus(ref)`. Without callbacks configured, polling alone works.
+status: call `status(ref)`, `payoutStatus(ref)` or `refundStatus(ref)`. Without callbacks configured, polling alone works.
 
 `parseCamPayCallback(fields, webhookKey)` takes the callback's fields (GET query: `Object.fromEntries(url.searchParams)`,
 or the POST JSON body), checks `signature` (HS256 JWT signed with the app's webhook key) and returns
@@ -234,6 +248,14 @@ MTN, MoMo, Orange and Orange Money are trademarks of their owners. Swap in your 
   An Orange payout on an account not enabled for it answers HTTP 403 with `status: "REJECTED"` and `failureCode`
   `PAYOUTS_NOT_ALLOWED` (SDK: `rejected`, nothing sent). Orange payouts need enabling per account in pawaPay.
 
+- pawaPay production, refunds (2026-12-01): `GET /v2/active-conf?operationType=PAYOUT` answered `countries: []`
+  (payouts not enabled on the account); `operationType=REFUND&country=CMR` listed `MTN_MOMO_CMR` and `ORANGE_CMR`.
+  A 10 XAF `ORANGE_CMR` deposit went `PROCESSING` → `COMPLETED` in about 60 s. `POST /v2/refunds` answered HTTP 200
+  `{refundId, status: "ACCEPTED", created}`; about 7 s later `GET /v2/refunds/{id}` gave `FOUND` with `COMPLETED`,
+  `amount: "10.00"`, `currency`, `country`, `providerTransactionId`, and `recipient` and `customerMessage` copied
+  from the deposit. Refunding the same deposit again answered HTTP 200 `status: "REJECTED"` with `failureCode`
+  `INVALID_STATE` ("Requested deposit has been already refunded"), not the guide's `DEPOSIT_ALREADY_REFUNDED`.
+
 - CamPay demo (2026-11-27), all as mocked in the unit tests: `/collect/` answers 200 with `reference`, `ussd_code`,
   `operator`; test numbers settle `PENDING` → `SUCCESSFUL`/`FAILED` in about 25 s, `FAILED` with `reason` `"TESTING"`
   (`"None"` otherwise). Re-sending an `external_reference` while it is pending answers HTTP 429
@@ -303,6 +325,7 @@ pawaPay sandbox (no real money): put `PAWAPAY_TOKEN` in `.env.live` (sandbox tes
 npm run build && node --env-file=.env.live scripts/live-pawapay.mjs collect 237653456789 100   # open the URL, pay
 node --env-file=.env.live scripts/live-pawapay.mjs deposit 237653456789 100   # direct: approve on the phone
 node --env-file=.env.live scripts/live-pawapay.mjs payout 237693456789 100
+node --env-file=.env.live scripts/live-pawapay.mjs refund <depositId> 100                       # completed deposit
 node --env-file=.env.live scripts/live-pawapay.mjs listen 8787                                  # callback bodies
 ```
 
