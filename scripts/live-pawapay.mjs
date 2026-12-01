@@ -3,6 +3,7 @@
 //   collect <phone> <amount>   prints the payment page URL, polls status every 5 s for 2 min
 //   deposit <phone> <amount>   direct deposit (no returnUrl): approve on the phone, polls status every 5 s for 2 min
 //   payout <phone> <amount>    sends a payout, polls payoutStatus every 5 s for 2 min
+//   refund <depositId> <amount> refunds a completed deposit to its payer, polls refundStatus every 5 s for 2 min
 //   listen <port>              logs raw callback bodies and what parsePawaPayCallback makes of them
 // .env.live: PAWAPAY_TOKEN, PAWAPAY_ENVIRONMENT
 import { randomUUID } from 'node:crypto'
@@ -66,8 +67,11 @@ if (mode === 'listen') {
     } else if (mode === 'payout') {
       const { ref } = await provider.payout({ id, operator, amount: Number(arg2), phone, message: 'Ecolage test' })
       check = () => provider.payoutStatus(ref)
+    } else if (mode === 'refund') {
+      const { ref } = await provider.refund({ id, depositId: arg1 ?? '', amount: Number(arg2) })
+      check = () => provider.refundStatus(ref)
     } else {
-      console.error('mode: collect | deposit | payout | listen')
+      console.error('mode: collect | deposit | payout | refund | listen')
       process.exit(1)
     }
   } catch (error) {

@@ -46,6 +46,21 @@ export interface MobileMoneyPayouts {
   payoutStatus(ref: string): Promise<Outcome>
 }
 
+export interface RefundRequest {
+  /** App's refund id (UUID), used as the idempotency key. */
+  id: string
+  /** The deposit to refund; its payer gets the money. */
+  depositId: string
+  /** Whole units, positive integer. */
+  amount: number
+}
+
+/** Sends money back to the payer of an earlier deposit. */
+export interface MobileMoneyRefunds {
+  refund(request: RefundRequest): Promise<{ ref: string }>
+  refundStatus(ref: string): Promise<Outcome>
+}
+
 /**
  * rejected: nothing was sent, no money moved.
  * uncertain: the request may have reached the provider; poll status(ref) when ref is set.

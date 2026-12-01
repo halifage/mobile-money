@@ -4,6 +4,7 @@ import {
   MobileMoneyError,
   type MobileMoneyPayouts,
   type MobileMoneyProvider,
+  type MobileMoneyRefunds,
   type Operator,
   type Outcome,
 } from './types.js'
@@ -49,7 +50,10 @@ const failureCode = (value: Record<string, unknown>) => str(record(value.failure
 const rejected = (result: HttpResult) =>
   new MobileMoneyError('rejected', failureCode(record(result.body)) || providerCode(result))
 
-/** Shared by deposits and payouts: only NOT_FOUND differs. */
+/** Payout or refund NOT_FOUND: the request never reached pawaPay. */
+const NEVER_ARRIVED: Outcome = { status: 'failed', reason: 'unknown', code: 'NOT_FOUND' }
+
+/** Shared by deposits, payouts and refunds: only NOT_FOUND differs. */
 function lookup(body: Record<string, unknown>, notFound: Outcome, reason: (code: string) => FailureReason): Outcome {
   if (body.status === 'NOT_FOUND') return notFound
   if (body.status !== 'FOUND') throw new MobileMoneyError('unavailable', 'BAD_RESPONSE')
@@ -66,8 +70,8 @@ function lookup(body: Record<string, unknown>, notFound: Outcome, reason: (code:
   }
 }
 
-/** pawaPay Merchant API v2, Cameroon: collections (hosted Payment Page with `returnUrl`, else direct deposit), and payouts. */
-export function pawaPay(config: PawaPayConfig): MobileMoneyProvider & MobileMoneyPayouts {
+/** pawaPay Merchant API v2, Cameroon: collections (hosted Payment Page with `returnUrl`, else direct deposit), payouts and refunds. */
+export function pawaPay(config: PawaPayConfig): MobileMoneyProvider & MobileMoneyPayouts & MobileMoneyRefunds {
   const base = config.baseUrl ?? BASE[config.environment]
   const headers = { authorization: `Bearer ${config.token}`, 'content-type': 'application/json' }
   const get = async (path: string) => {
@@ -79,7 +83,7 @@ export function pawaPay(config: PawaPayConfig): MobileMoneyProvider & MobileMone
       throw unavailable(error)
     }
   }
-  /** POST a deposit or payout; `id` is ours, so re-sending it is safe and an unclear reply is `uncertain`. */
+  /** POST a deposit, payout or refund; `id` is ours, so re-sending it is safe and an unclear reply is `uncertain`. */
   const initiate = async (path: string, id: string, body: object) => {
     let result: HttpResult
     try {
@@ -156,8 +160,22 @@ export function pawaPay(config: PawaPayConfig): MobileMoneyProvider & MobileMone
 
     async payoutStatus(ref) {
       const body = await get(`/v2/payouts/${encodeURIComponent(ref)}`)
-      // NOT_FOUND: the payout never reached pawaPay
-      return lookup(body, { status: 'failed', reason: 'unknown', code: 'NOT_FOUND' }, () => 'unknown')
+      return lookup(body, NEVER_ARRIVED, () => 'unknown')
+    },
+
+    async refund(request) {
+      if (!UUID.test(request.id) || !UUID.test(request.depositId) || !validAmount(request.amount)) throw invalid()
+      return initiate('/v2/refunds', request.id, {
+        refundId: request.id,
+        depositId: request.depositId,
+        amount: String(request.amount),
+        currency: CURRENCY,
+      })
+    },
+
+    async refundStatus(ref) {
+      const body = await get(`/v2/refunds/${encodeURIComponent(ref)}`)
+      return lookup(body, NEVER_ARRIVED, () => 'unknown')
     },
   }
 }
@@ -168,7 +186,7 @@ const CALLBACK_KINDS = [
   ['refundId', 'refund'],
 ] as const
 
-/** Which deposit, payout or refund a callback is about. Never trust its status: re-check with status / payoutStatus. */
+/** Which deposit, payout or refund a callback is about. Never trust its status: re-check with status / payoutStatus / refundStatus. */
 export function parsePawaPayCallback(rawBody: string): { kind: 'deposit' | 'payout' | 'refund'; ref: string } | null {
   let body: Record<string, unknown>
   try {
